@@ -228,3 +228,6 @@ outputs/*
 !outputs/.gitkeep
 
 .vscode/
+
+# Local llama.cpp + clef-flash GGUF (delete the folder to remove)
+local_llm/
