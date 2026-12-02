@@ -34,37 +34,80 @@ If you use the devcontainer, don't rebuild it while the model is in the repo fol
 
 ## 2. Start the server
 
-Run this on the host, replacing `<repo>` with the full path to this repo. The image is pinned to the llama.cpp build that was tested (b12888):
+The server runs in its own container, started from the host. On Windows that means a WSL terminal, not the VS Code terminal inside the devcontainer, which has no Docker.
 
-```
-docker run -d --name clef-server --gpus all -p 127.0.0.1:8080:8080 -v "<repo>/local_llm/models:/models:ro" ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:4e6f259ed676341a95570fec504ca9d7402ae3fd265c3470afe7f7261112d0bb -m /models/Clef-Flash-Q4_K_M.gguf --host 0.0.0.0 --port 8080 -c 4096 -np 1 -b 1024 -ub 1024
-docker logs clef-server
-```
+The server joins a private Docker network called `clef`, and its port is also published to the host. So the same server works whether you run `llm_label.py` on the host or in the devcontainer.
 
-The log should say all layers were offloaded to the GPU (for example `offloaded 33/33 layers to GPU`) and end with `listening on http://0.0.0.0:8080`. If only some layers are on the GPU, something else is using GPU memory.
+### Start it
 
-clef-flash has to read each proposal in one batch, so `-b 1024 -ub 1024` allows proposals of up to 1,024 tokens, question included. The longest proposal seen so far came to 813. If a run stops with `input (N tokens) is too large to process`, restart the server with larger `-b` and `-ub`.
-
-Stop the server with `docker rm -f clef-server`.
-
-### From the devcontainer
-
-Inside the devcontainer, `127.0.0.1` is the devcontainer itself, so it can't reach the server that way. Put both containers on a private network instead:
+In a host terminal, `cd` to the repo folder (in WSL, something like `/mnt/x/.../planning-classifier`), then run:
 
 ```
 docker network create clef
-docker run -d --name clef-server --gpus all --network clef -v ... (the rest as above, without -p)
-docker ps --format "{{.Names}}  {{.Image}}"
-docker network connect clef <devcontainer name, its image starts with vsc->
+docker rm -f clef-server
+docker run -d --name clef-server --gpus all --network clef -p 127.0.0.1:8080:8080 -v "$(pwd)/local_llm/models:/models:ro" ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:4e6f259ed676341a95570fec504ca9d7402ae3fd265c3470afe7f7261112d0bb -m /models/Clef-Flash-Q4_K_M.gguf --host 0.0.0.0 --port 8080 -c 4096 -np 1 -b 1024 -ub 1024
+docker logs -f clef-server
 ```
 
-Then add `--server http://clef-server:8080` to the `llm_label.py` commands below.
+- `network create` says the network already exists after the first time. That's fine.
+- `rm -f` removes an old server, if there is one. Otherwise `docker run` fails with `name "/clef-server" is already in use`. On a first run it prints `No such container`, which is also fine.
+- `$(pwd)` has to be the repo folder. In PowerShell use `${PWD}` instead.
+- The image is pinned to the llama.cpp build that was tested (b12888).
+
+Wait for the log to show `offloaded 33/33 layers to GPU` (all layers on the GPU) and then `listening on http://0.0.0.0:8080`. Then press Ctrl+C, which stops following the log but leaves the server running. If only some layers are on the GPU, something else is using GPU memory. Close it and run the commands above again.
+
+### Connect the devcontainer
+
+Skip this if you run `llm_label.py` on the host. VS Code gives the devcontainer a random name, and its image starts with `vsc-`:
+
+```
+docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Networks}}"
+docker network connect clef <devcontainer name>
+```
+
+This only has to be done once. The connection lasts across restarts of both containers, as long as the devcontainer isn't rebuilt.
+
+### Check
+
+Both containers must be on `clef`:
+
+```
+docker network inspect clef --format "{{range .Containers}}{{.Name}} {{.IPv4Address}}{{println}}{{end}}"
+```
+
+This should list `clef-server` and the devcontainer. Then check from wherever `llm_label.py` will run:
+
+```
+python -c "import urllib.request, json; d = json.load(urllib.request.urlopen('http://clef-server:8080/props')); print('slots', d['total_slots'], 'n_ctx', d['default_generation_settings']['n_ctx'])"
+```
+
+This should print `slots 1 n_ctx 4096`. On the host, use `http://127.0.0.1:8080` instead of `http://clef-server:8080`, here and in the `llm_label.py` commands below. `127.0.0.1` is the default.
+
+| What you see | Cause | Fix |
+|---|---|---|
+| `Temporary failure in name resolution` in the devcontainer | `clef-server` or the devcontainer isn't on `clef`. The `inspect` above lists only one of them. | `docker network connect clef clef-server`, or `docker network connect clef <devcontainer name>`, whichever is missing |
+| `Connection refused`, or HTTP 503 | The server is still loading the model | Wait for `listening on` in `docker logs clef-server` |
+| `slots` or `n_ctx` not `1` and `4096` | The server was started with other settings | Run the commands under "Start it" again |
+| `input (N tokens) is too large to process` | A proposal plus the question is longer than one batch | Restart with larger `-b` and `-ub` |
+
+### Why these settings
+
+- `-b 1024 -ub 1024`: clef-flash has to read each proposal in one batch, so this allows prompts of up to 1,024 tokens, question included. The longest seen so far came to 813.
+- `-c 4096 -np 1`: the context is split between slots, and more slots are no faster on one GPU. One slot keeps the whole context.
+
+### After a reboot, and stopping
+
+After a reboot, or once Docker Desktop has restarted, `docker start clef-server` brings the server back with the same settings and network.
+
+Stop the server with `docker rm -f clef-server`.
 
 ## 3. Label
 
 ```
-python llm_label.py --input "inputs/Planning_Applications__Official_PREMIUM_-_Scotland_2025.csv" --output outputs/clef_2025.csv
+python llm_label.py --server http://clef-server:8080 --input "inputs/Planning_Applications__Official_PREMIUM_-_Scotland_2025.csv" --output outputs/clef_2025.csv
 ```
+
+On the host, leave out `--server`.
 
 - Only rows passing the prediction filter in `config.py` are labelled, as for `predict.py`. Use `--no-filter` to label every row.
 - The output has one row per distinct proposal text: `id` (the `keyval` of the first row with that text), `text`, `llm_prob` (the probability of yes), `llm_label` (1 when `llm_prob` is 0.5 or more), `model` and `host`.
@@ -91,4 +134,4 @@ docker network rm clef
 docker rmi ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:4e6f259ed676341a95570fec504ca9d7402ae3fd265c3470afe7f7261112d0bb
 ```
 
-Then delete `local_llm/`. Skip `docker network rm` if you didn't create the network.
+Then delete `local_llm/`.
