@@ -41,7 +41,9 @@ QUESTION = {
     "instructions": (
         "Does `proposal`, a Scottish planning application description, say that one or "
         "more permanent homes (house, dwelling, flat, residential development) will be "
-        "created, rebuilt, or were approved but are not yet built?"
+        "created, rebuilt, or were approved but are not yet built? A permanent home is "
+        "somewhere people live as their main residence, not a short-term let, serviced "
+        "apartment, holiday let or other visitor accommodation."
     ),
     "criteria": {
         "true": (
