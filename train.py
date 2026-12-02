@@ -1,4 +1,4 @@
-"""Cross-validate the house building classifier, then fit on all checked rows and save it"""
+"""Cross-validate the house building classifier, then fit on all labelled rows and save it"""
 
 import argparse
 import hashlib
@@ -16,6 +16,7 @@ from config import (
     CLASSIFICATION_THRESHOLD,
     binary_scores,
     build_pipeline,
+    load_llm_labels,
     load_training,
 )
 
@@ -23,7 +24,10 @@ from config import (
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--input", required=True, type=Path, help="labelling spreadsheet (xlsx)"
+        "--input",
+        required=True,
+        type=Path,
+        help="labelling spreadsheet (xlsx), or a labels csv from llm_label.py",
     )
     parser.add_argument(
         "--model-output",
@@ -89,9 +93,12 @@ def main():
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         args.model_output = Path("models") / f"housebuilding_{stamp}.joblib"
 
-    df = load_training(args.input)
+    if args.input.suffix == ".csv":
+        df = load_llm_labels(args.input)
+    else:
+        df = load_training(args.input)
     class_counts = df["ml_class"].value_counts()
-    print(f"Checked rows: {len(df)}")
+    print(f"Labelled rows: {len(df)}")
     print(class_counts.to_string(), end="\n\n")
 
     skf = StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
@@ -123,7 +130,7 @@ def main():
         df.to_csv(args.oof_output)
         print(f"\nWrote out-of-fold predictions to {args.oof_output}")
 
-    # final model trained on all checked rows, cross-validation was for info only
+    # final model trained on all labelled rows, cross-validation was for info only
     pipeline = build_pipeline()
     pipeline.fit(df["proposal_text"], df["ml_class"])
 

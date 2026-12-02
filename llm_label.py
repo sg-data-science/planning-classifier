@@ -1,14 +1,11 @@
-"""Label is_housebuilding from proposal text using a decision model on OpenRouter
+"""Label is_housebuilding from proposal text with clef-flash on a llama.cpp server
 
-Reads OPENROUTER_API_KEY from the environment or a .env file beside this script.
-With --local, asks a llama.cpp server instead (runs faster if a local GPU). 
-LLAMA_API_KEY is sent if set, for a server started with --api-key.
+Start the server first, see clef_labelling.md.
 """
 
 import argparse
 import hashlib
 import json
-import os
 import random
 import sys
 import threading
@@ -22,30 +19,23 @@ import pandas as pd
 
 from config import filter_in_scope, load_training
 
-API_URL = "https://openrouter.ai/api/alpha/decisions"
-
 # open weights (Apache 2.0), answers typed questions with a probability
-DEFAULT_MODEL = "cloudflare/clef-flash"
+# part of the cache key, so keep it as it is
+MODEL = "cloudflare/clef-flash"
 
-# one host only, the same model gives slightly different answers on different hosts
-DEFAULT_HOST = "cloudflare"
+DEFAULT_SERVER = "http://127.0.0.1:8080"
 
-# for the --dry-run cost estimate only, clef-flash hosted by Cloudflare
-PRICE_PER_M_INPUT_TOKENS = 0.038
-
-# rough size of one request, for the --dry-run cost estimate only
-CHARS_PER_TOKEN = 4
+# llama.cpp server endpoint for decision models
+SERVER_PATH = "/v1/systemone"
 
 # 1 in DEV_FOLDS of the texts are dev, change the question using dev rows only
 DEV_FOLDS = 5
 
 MAX_ATTEMPTS = 6
 
-# llama.cpp server endpoint for decision models, same question and answer format
-LOCAL_PATH = "/v1/systemone"
-
 # the labelling conventions of planning.xlsx and the Scotland labels
 # chosen on dev rows, a short question separated the classes better than long lists
+# changing it changes the cache key, so every text is asked again
 QUESTION = {
     "type": "noul",
     "instructions": (
@@ -73,17 +63,6 @@ class FatalError(Exception):
     """An error that retrying or moving to the next row will not fix"""
 
 
-def load_env(path):
-    """Set KEY=value lines of a .env file as environment variables, if not already set"""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip().removeprefix("export ")
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-
 def normalise(text):
     """Same lower case text as training, with whitespace runs collapsed"""
     return " ".join(str(text).lower().split())
@@ -96,13 +75,13 @@ def is_dev(text):
 
 
 def cache_key(model, host, text):
-    """Changes with the model, host, question or text, so stale answers are never reused"""
+    """Changes with the model file, question or text, so stale answers are never reused"""
     content = json.dumps([model, host, QUESTION, normalise(text)], sort_keys=True)
     return hashlib.sha256(content.encode()).hexdigest()
 
 
 class Cache:
-    """Answers appended to a jsonl file, so an interrupted run resumes without paying twice"""
+    """Answers appended to a jsonl file, so an interrupted run resumes where it stopped"""
 
     def __init__(self, path):
         self.path = path
@@ -125,133 +104,89 @@ class Cache:
                 f.write(json.dumps(row) + "\n")
 
 
-def request_body(model, host, text, local=False):
-    body = {
+def request_body(text):
+    return {
         "state": {"proposal": str(text).strip()},
         "questions": {"is_housebuilding": QUESTION},
     }
-    if not local:
-        body = {
-            "model": model,
-            "provider": {"only": [host], "allow_fallbacks": False},
-            **body,
-        }
-    return body
 
 
-def auth_headers(api_key):
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    return headers
-
-
-def local_model_name(server, api_key=None):
-    """The model file a llama.cpp server has loaded, used as the host in the cache key
-
-    The file name only, so the same file gives the same cache key on any machine
-    """
-    request = urllib.request.Request(
-        f"{server}/v1/models", headers=auth_headers(api_key)
-    )
+def server_model_file(server):
+    """The model file the server has loaded, the file name only so the cache key is
+    the same on any machine"""
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(f"{server}/v1/models", timeout=10) as response:
             model_id = json.load(response)["data"][0]["id"]
-    except urllib.error.HTTPError as err:
-        sys.exit(
-            f"llama.cpp server at {server} said HTTP {err.code}, check LLAMA_API_KEY"
-        )
     except (urllib.error.URLError, OSError, KeyError, IndexError, ValueError) as err:
         sys.exit(f"No llama.cpp server at {server} ({err}), start it first")
     return model_id.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-def is_transient(status, body):
-    """Whether an http error is worth retrying"""
-    # a 402 is out of credit, unless it is the limit on spend by running requests
-    in_flight = status == 402 and "openrouter_in_flight_budget" in body
-    return status in (408, 429) or status >= 500 or in_flight
-
-
-def ask(api_key, model, host, text, server=None):
-    """Return the probability of yes (None if refused) and the response for one proposal
-
-    server is a llama.cpp server url, None for OpenRouter. api_key is the key of
-    whichever is used, optional for a llama.cpp server
-    """
-    data = json.dumps(request_body(model, host, text, local=bool(server))).encode()
-    url = server + LOCAL_PATH if server else API_URL
-    headers = auth_headers(api_key)
-    # a local server on cpu answers one request at a time, others wait in its queue
-    timeout = 600 if server else 60
+def ask(server, text):
+    """Return the probability of yes (None if refused) for one proposal"""
+    data = json.dumps(request_body(text)).encode()
+    headers = {"Content-Type": "application/json"}
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        request = urllib.request.Request(url, data=data, headers=headers)
-        wait = None
+        request = urllib.request.Request(
+            server + SERVER_PATH, data=data, headers=headers
+        )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            # the server answers one request at a time, others wait in its queue
+            with urllib.request.urlopen(request, timeout=600) as response:
                 payload = json.load(response)
             answer = payload["answers"]["is_housebuilding"]
             if answer["type"] == "refusal":
-                return None, payload
-            return float(answer["noul"]), payload
+                return None
+            return float(answer["noul"])
         except urllib.error.HTTPError as err:
             body = err.read().decode(errors="replace")
             problem = f"HTTP {err.code}: {body[:300]}"
-            if not is_transient(err.code, body):
+            if err.code not in (408, 429) and err.code < 500:
                 raise FatalError(problem) from err
-            retry_after = err.headers.get("Retry-After", "")
-            wait = float(retry_after) if retry_after.isdigit() else None
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as err:
             problem = f"{type(err).__name__}: {err}"
         except (KeyError, TypeError, ValueError) as err:
             raise FatalError(f"Unexpected response: {str(payload)[:300]}") from err
 
         if attempt < MAX_ATTEMPTS:
-            time.sleep(wait or min(30, 2 ** (attempt - 1)) + random.random())
+            time.sleep(min(30, 2 ** (attempt - 1)) + random.random())
     raise FatalError(f"Gave up after {MAX_ATTEMPTS} attempts. {problem}")
 
 
-def label_texts(texts, api_key, model, host, cache, workers, server=None):
-    """Ask about every text not already cached, returns the cost and number of requests"""
-    todo = [t for t in texts if cache_key(model, host, t) not in cache.answers]
+def label_texts(texts, server, host, cache, workers):
+    """Ask about every text not already cached, returns the number of requests"""
+    todo = [t for t in texts if cache_key(MODEL, host, t) not in cache.answers]
     print(f"Already cached: {len(texts) - len(todo)}, to request: {len(todo)}")
-    every = 10 if server else 100
     start = time.monotonic()
 
     stop = threading.Event()
 
     def label_one(text):
         if stop.is_set():
-            return None
-        prob, payload = ask(api_key, model, host, text, server)
-        usage = payload.get("usage") or {}
+            return
+        prob = ask(server, text)
         cache.add(
             {
-                "key": cache_key(model, host, text),
-                "model": model if server else payload.get("model") or model,
-                "host": host if server else payload.get("provider") or host,
+                "key": cache_key(MODEL, host, text),
+                "model": MODEL,
+                "host": host,
                 "text": normalise(text),
                 "prob": prob,
-                "cost": usage.get("cost"),
-                "input_tokens": usage.get("input_tokens"),
             }
         )
-        return usage
 
-    cost, done = 0.0, 0
+    done = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(label_one, t) for t in todo]
         try:
             for future in as_completed(futures):
-                usage = future.result()
+                future.result()
                 done += 1
-                cost += usage.get("cost") or 0 if usage else 0
-                if done % every == 0 or done == len(todo):
+                if done % 100 == 0 or done == len(todo):
                     elapsed = time.monotonic() - start
                     left = elapsed / done * (len(todo) - done)
                     print(
-                        f"  {done} of {len(todo)}, ${cost:.4f}, "
-                        f"{elapsed / done:.2f}s per text, "
+                        f"  {done} of {len(todo)}, {elapsed / done:.2f}s per text, "
                         f"about {left / 60:.0f} min left",
                         flush=True,
                     )
@@ -259,14 +194,7 @@ def label_texts(texts, api_key, model, host, cache, workers, server=None):
             stop.set()
             pool.shutdown(cancel_futures=True)
             raise
-    return cost, done
-
-
-def estimate_cost(texts, model, host):
-    chars = sum(
-        len(json.dumps(request_body(model, host, t, local=True))) for t in texts
-    )
-    return chars / CHARS_PER_TOKEN / 1e6 * PRICE_PER_M_INPUT_TOKENS
+    return done
 
 
 def load_rows(args):
@@ -318,23 +246,9 @@ def parse_args():
     )
     parser.add_argument("--output", required=True, type=Path, help="labels csv")
     parser.add_argument(
-        "--model",
-        default=DEFAULT_MODEL,
-        help="OpenRouter decisions model (default: %(default)s)",
-    )
-    parser.add_argument(
-        "--host",
-        default=DEFAULT_HOST,
-        help="OpenRouter provider slug, the only host used (default: %(default)s)",
-    )
-    parser.add_argument(
-        "--local",
-        nargs="?",
-        const="http://127.0.0.1:8080",
-        metavar="URL",
-        help="use a llama.cpp server running clef-flash instead of OpenRouter, give "
-        "the url of a server on another machine, "
-        "--model and --host are ignored (default url: %(const)s)",
+        "--server",
+        default=DEFAULT_SERVER,
+        help="url of the llama.cpp server running clef-flash (default: %(default)s)",
     )
     parser.add_argument(
         "--threshold",
@@ -370,76 +284,58 @@ def parse_args():
     parser.add_argument(
         "--workers",
         type=int,
-        help="requests at the same time (default: 8, or 1 with --local)",
+        default=1,
+        help="requests at the same time, more is no faster on one GPU "
+        "(default: %(default)s)",
     )
     parser.add_argument(
         "--cache",
         type=Path,
         default=Path("outputs/llm_cache.jsonl"),
-        help="answers already paid for (default: %(default)s)",
+        help="answers so far (default: %(default)s)",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print the row counts, estimated cost and an example request, then stop",
+        help="print the row counts and an example request, then stop",
     )
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
-    load_env(Path(__file__).parent / ".env")
 
     df = load_rows(args)
     texts = df["text"].tolist()
 
-    server = args.local.rstrip("/") if args.local else None
-    if server:
-        # the loaded file names the quantisation, so each file has its own cache entries
-        args.model = DEFAULT_MODEL
-        args.host = f"local:{local_model_name(server, os.environ.get('LLAMA_API_KEY'))}"
-        print(f"Local server {server}, model {args.host}")
-    workers = args.workers or (1 if server else 8)
-
-    if args.dry_run and server:
-        print(f"Example request to {server}{LOCAL_PATH}:")
-        print(json.dumps(request_body(args.model, args.host, texts[0], True), indent=2))
-        return
     if args.dry_run:
-        estimate = estimate_cost(texts, args.model, args.host)
-        print(
-            f"\nRough cost at clef-flash pricing, ignoring the cache: ${estimate:.2f}"
-        )
         if texts:
             print("Example request:")
-            print(json.dumps(request_body(args.model, args.host, texts[0]), indent=2))
+            print(json.dumps(request_body(texts[0]), indent=2))
         return
 
-    api_key = os.environ.get("LLAMA_API_KEY" if server else "OPENROUTER_API_KEY")
-    if not api_key and not server:
-        sys.exit("OPENROUTER_API_KEY not set, add OPENROUTER_API_KEY=... to .env")
+    server = args.server.rstrip("/")
+    # the loaded file names the quantisation, so each file has its own cache entries
+    host = f"local:{server_model_file(server)}"
+    print(f"Server {server}, model {host}")
 
     cache = Cache(args.cache)
     try:
-        cost, n_requests = label_texts(
-            texts, api_key, args.model, args.host, cache, workers, server
-        )
+        n_requests = label_texts(texts, server, host, cache, args.workers)
     except FatalError as err:
         sys.exit(
             f"{err}\nStopped. Answers so far are in {args.cache}, rerun to resume."
         )
-    print(f"Requests: {n_requests}, cost reported by OpenRouter: ${cost:.4f}")
+    print(f"Requests: {n_requests}")
 
-    df["llm_prob"] = [
-        cache.answers[cache_key(args.model, args.host, t)]["prob"] for t in texts
-    ]
+    df["llm_prob"] = [cache.answers[cache_key(MODEL, host, t)]["prob"] for t in texts]
     refused = df["llm_prob"].isna()
     if refused.any():
         print(f"Refused, left out of the output: {refused.sum()}")
         df = df[~refused]
     df["llm_label"] = (df["llm_prob"] >= args.threshold).astype(int)
-    df["model"] = args.model
-    df["host"] = args.host
+    df["model"] = MODEL
+    df["host"] = host
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     df.drop(columns="text_key").to_csv(args.output, index=False)

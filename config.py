@@ -90,6 +90,15 @@ def load_training(path):
     return checked
 
 
+def load_llm_labels(path):
+    """Read a labels csv from llm_label.py, with the same proposal_text and ml_class
+    cols as load_training"""
+    df = pd.read_csv(path, usecols=["text", "llm_label"])
+    return pd.DataFrame(
+        {"proposal_text": df["text"].str.lower(), "ml_class": df["llm_label"]}
+    )
+
+
 def filter_in_scope(df):
     """Rows passing the prediction filter, blank development types are kept
     as not all authorities fill in this col, blank application types are removed"""
