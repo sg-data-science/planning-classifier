@@ -136,7 +136,7 @@ def main():
 
     metadata = {
         "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "input": str(args.input),
+        "input": args.input.as_posix(),
         "input_sha256": hashlib.sha256(args.input.read_bytes()).hexdigest(),
         "rows": len(df),
         "negative_rows": int(class_counts.get(0, 0)),

@@ -1,6 +1,6 @@
 {
   "trained_at": "2026-12-03T09:24:03+00:00",
-  "input": "outputs\\clef_2025.csv",
+  "input": "outputs/clef_2025.csv",
   "input_sha256": "6e041e555531a58443a323da6f9384a00292504660afb1e4ddcbff5a3199a217",
   "rows": 9616,
   "negative_rows": 7021,

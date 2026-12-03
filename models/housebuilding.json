@@ -1,6 +1,6 @@
 {
   "trained_at": "2026-11-04T10:10:37+00:00",
-  "input": "inputs\\planning.xlsx",
+  "input": "inputs/planning.xlsx",
   "input_sha256": "571fbfd33fec735c49e23b32042bf82896f4a82837f1de8165046deec949512b",
   "rows": 1289,
   "negative_rows": 709,
