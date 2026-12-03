@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# the scripts are run from the repo folder, so tests import them from there
+pythonpath = ["."]
+testpaths = ["tests"]

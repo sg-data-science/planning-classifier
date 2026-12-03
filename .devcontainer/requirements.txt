@@ -3,3 +3,4 @@ scikit-learn==1.9.1 # must match the version that saved the models in models/
 ipykernel
 openpyxl
 ruff
+pytest

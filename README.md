@@ -74,6 +74,10 @@ Prints stage 1 scores, a threshold table and stage 2 accuracy. `--train-input` a
 
 The predictions file must include the predicted negatives, otherwise missed house building can't be counted.
 
+### Analysis
+
+`house_building.ipynb` explores the files written by the commands above, so run those first.
+
 ## Labelling with clef-flash
 
 Manual labelling takes staff time. The original `planning.xlsx` only has around 1,300 human-labelled rows. `llm_label.py` uses [clef-flash](https://huggingface.co/Cloudflare/clef-flash), an open-weight Apache 2.0 model that runs locally, to label a much larger set of applications.
@@ -84,12 +88,20 @@ clef-flash runs on a normal Windows CPU at about 5 seconds per proposal. This me
 
 `llm_compare.py` can also compare two sets of labels for the same proposals. For example, this can be used to see whether changing the question given to clef-flash improves the labelling.
 
-### Analysis
-
-`house_building.ipynb` explores the files written by the commands above, so run those first.
-
 ## Labels
 
 - `planning.xlsx`: The rows manually checked and labelled.
 - Labels csv from `llm_label.py`: one row per distinct proposal text, labelled by clef-flash with a probability (`llm_prob`) and a 0/1 label (`llm_label`). Nobody checks them, see [clef_labelling.md](clef_labelling.md).
 - `..._Scotland_labelled.csv`: labelled by LLM from the proposal text, following the `planning.xlsx` examples as conventions. It wasn't used in training, but it is the currently available comparison for validate. Some of its rows have the same proposal text as the training data, so it isn't a fully independent test.
+
+## Checks
+
+```
+ruff check .
+ruff format --check .
+pytest
+```
+
+The tests in `tests/` cover the number of homes rules, the prediction filter, the committed models and the clef-flash cache key. They need no data files or clef-flash server. GitHub runs the same checks on every pull request and push to main (`.github/workflows/checks.yml`).
+
+If you deliberately change `QUESTION` in `llm_label.py`, `tests/test_cache_key.py` fails, because the old cached answers will no longer be used. Update `KNOWN_KEY` in that test.
