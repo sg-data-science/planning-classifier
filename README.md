@@ -2,7 +2,7 @@
 
 Classifies new house building applications from planning application proposal text, and estimates how many new homes are proposed.
 
-- **Stage 1, is it house building?** Traditional natural language processing (NLP) approach: A logistic regression classifier trained on labelled planning proposals, labelled by hand or by clef-flash (see [clef_labelling.md](clef_labelling.md)), using TF-IDF features based on unigrams, bigrams and sequences of three to five characters.
+- **Stage 1, is it house building?** Traditional natural language processing (NLP) approach: A logistic regression classifier trained on labelled planning proposals, using TF-IDF features based on unigrams, bigrams and sequences of three to five characters. The training labels come from people (`planning.xlsx`) or from clef-flash, an open weight model run on your own machine. clef-flash can label a whole year of applications, and a model trained on its labels is more accurate than one trained on the hand labels. See [Labelling with clef-flash](#labelling-with-clef-flash).
 - **Stage 2, how many homes?** Regex rules in `n_homes.py`, which read the number from the proposal text. The result is mapped to 11 classes: `1` to `10` and `more than 10`.
 
 ## Setup
@@ -11,33 +11,48 @@ Classifies new house building applications from planning application proposal te
 conda env create -f environment.yml
 conda activate planning-classifier
 ```
+
+Or open the repo in VS Code and reopen it in the devcontainer (`.devcontainer/`), which has the same packages.
+
 ## Folders
 Recommend using the relative folders in the repository for input and output files:
 
 | Folder | Contents | Tracked by git? |
 |---|---|---|
 | `inputs/` | Source planning data and labelled records | No |
-| `models/` | Trained models and their metadata | Only `housebuilding.joblib` and `housebuilding.json` |
-| `outputs/` | Predictions, out-of-fold predictions and validation errors | No |
+| `models/` | Trained models and their metadata | Only the two models below |
+| `outputs/` | Predictions, out-of-fold predictions, validation errors, clef-flash labels and their cache (`llm_cache.jsonl`) | No |
+| `local_llm/` | The clef-flash model file and llama.cpp, only if you label with clef-flash | No |
 
 ## Usage
 
 ### Train
 
-Prints cross-validation results, then fits on all labelled rows and saves the model. `--input` is the labelling spreadsheet, or a labels csv from `llm_label.py`.
+Prints cross-validation results, then fits on all labelled rows and saves the model. `--input` is the labelling spreadsheet, or a labels csv from `llm_label.py`:
 
 ```
 python train.py --input inputs/planning.xlsx --oof-output outputs/train_oof.csv
+python train.py --input outputs/clef_2025.csv --model-output models/housebuilding_clef2025.joblib --oof-output outputs/train_oof_clef2025.csv
 ```
+
+The second line is how `models/housebuilding_clef2025.joblib` was made, see [Labelling with clef-flash](#labelling-with-clef-flash) for creating `outputs/clef_2025.csv`.
 
 Optional arguments are `--threshold`, `--folds` and `--seed`. The threshold is saved with the model. By default the model is written to `models/housebuilding_<YYYYmmdd_HHMMSS>.joblib` so each run creates a new file; use `--model-output` to choose a path. A `.json` file beside the model records the input file hash, row counts, CV metrics and library versions.
 
 ### Predict
 
 ```
-python predict.py --input "inputs/Planning_Applications__Official_PREMIUM_-_Scotland.csv" --model models/housebuilding.joblib --output outputs/scotland_pred.csv
+python predict.py --input "inputs/Planning_Applications__Official_PREMIUM_-_Scotland.csv" --model models/housebuilding_clef2025.joblib --output outputs/scotland_pred.csv
 ```
-`models/housebuilding.joblib` is the initial model kept in git. Each `train.py` run creates a new datetime stamped joblib file, so after retraining set `--model` to the new file.
+
+Two trained models are kept in git:
+
+| Model | Trained on | Use |
+|---|---|---|
+| `models/housebuilding_clef2025.joblib` | 9,616 distinct proposals from 2025, labelled by clef-flash | Recommended, more accurate on new applications |
+| `models/housebuilding.joblib` | About 1,300 hand-labelled rows in `planning.xlsx` | The original model, kept for comparison |
+
+The `.json` beside each model records what it was trained on, including a checksum of the training file, and its cross-validation scores. The training files themselves are not in git. Each `train.py` run creates a new datetime stamped joblib file unless you give `--model-output`, so after retraining set `--model` to the new file.
 
 Predictions are only made on a subset of all planning application records. The filter used is specified in `config.py`. 
 
@@ -52,18 +67,20 @@ The same large site can appear in several applications (conditions, s42 and so o
 Compares a predictions file with another labelled copy of the same rows, joined on an ID column.
 
 ```
-python validate.py --predictions outputs/scotland_pred.csv --labels "inputs/Planning_Applications__Official_PREMIUM_-_Scotland_labelled.csv" --train-input inputs/planning.xlsx --errors-output outputs/validation_errors.csv
+python validate.py --predictions outputs/scotland_pred.csv --labels "inputs/Planning_Applications__Official_PREMIUM_-_Scotland_labelled.csv" --train-input outputs/clef_2025.csv --errors-output outputs/validation_errors.csv
 ```
 
-Prints stage 1 scores, a threshold table and stage 2 accuracy. `--train-input` adds scores that exclude text seen in training, use these as the headline stage 1 scores. The confusion matrix and threshold table always cover all rows. If your labels use other column names, set `--id-col`, `--label-col` and `--n-homes-col`.
+Prints stage 1 scores, a threshold table and stage 2 accuracy. `--train-input` adds scores that exclude text seen in training, use these as the headline stage 1 scores. Give it the file the model was trained on: `outputs/clef_2025.csv` for the clef-flash model, `inputs/planning.xlsx` for the hand-label model. Leave it out if you don't have that file. The confusion matrix and threshold table always cover all rows. If your labels use other column names, set `--id-col`, `--label-col` and `--n-homes-col`.
 
 The predictions file must include the predicted negatives, otherwise missed house building can't be counted.
 
 ### Labelling with clef-flash
 
-`llm_label.py` labels proposals with [clef-flash](https://huggingface.co/Cloudflare/clef-flash), an open weight model run locally on a GPU. A year of applications takes about 30 minutes, so it gives far more training data than labelling by hand. [clef_labelling.md](clef_labelling.md) covers setting it up, labelling and training on the labels.
+Hand labelling is slow, so `planning.xlsx` has about 1,300 labelled rows. `llm_label.py` labels proposals with [clef-flash](https://huggingface.co/Cloudflare/clef-flash), an open weight (Apache 2.0) model that runs on your own machine, so no data leaves it. It can label a whole year of applications. A logistic regression trained on those labels is more accurate on new applications than one trained on the hand labels, because it learns from far more examples.
 
-`llm_compare.py` scores a labels file against another labelled copy of the same rows.
+clef-flash runs on a Windows machine's CPU (about 5 seconds per proposal, so a year runs overnight) or with Docker on an NVIDIA GPU (a year in about 30 minutes). [clef_labelling.md](clef_labelling.md) covers both, step by step, from downloading the model to training and validating a model on its labels.
+
+`llm_compare.py` scores a clef-flash labels file against another labelled copy of the same proposals, for example to check a change to the question.
 
 ### Analysis
 
@@ -72,5 +89,5 @@ The predictions file must include the predicted negatives, otherwise missed hous
 ## Labels
 
 - `planning.xlsx`: The rows manually checked and labelled.
-- Labels csv from `llm_label.py`: one row per distinct proposal text, labelled by clef-flash.
+- Labels csv from `llm_label.py`: one row per distinct proposal text, labelled by clef-flash with a probability (`llm_prob`) and a 0/1 label (`llm_label`). Nobody checks them, see [clef_labelling.md](clef_labelling.md).
 - `..._Scotland_labelled.csv`: labelled by LLM from the proposal text, following the `planning.xlsx` examples as conventions. It wasn't used in training, but it is the currently available comparison for validate. Some of its rows have the same proposal text as the training data, so it isn't a fully independent test.

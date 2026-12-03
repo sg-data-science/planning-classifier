@@ -99,6 +99,14 @@ def load_llm_labels(path):
     )
 
 
+def load_labels(path):
+    """Training labels from the labelling spreadsheet (xlsx) or a labels csv from
+    llm_label.py"""
+    if path.suffix == ".csv":
+        return load_llm_labels(path)
+    return load_training(path)
+
+
 def filter_in_scope(df):
     """Rows passing the prediction filter, blank development types are kept
     as not all authorities fill in this col, blank application types are removed"""

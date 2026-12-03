@@ -16,8 +16,7 @@ from config import (
     CLASSIFICATION_THRESHOLD,
     binary_scores,
     build_pipeline,
-    load_llm_labels,
-    load_training,
+    load_labels,
 )
 
 
@@ -93,10 +92,7 @@ def main():
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         args.model_output = Path("models") / f"housebuilding_{stamp}.joblib"
 
-    if args.input.suffix == ".csv":
-        df = load_llm_labels(args.input)
-    else:
-        df = load_training(args.input)
+    df = load_labels(args.input)
     class_counts = df["ml_class"].value_counts()
     print(f"Labelled rows: {len(df)}")
     print(class_counts.to_string(), end="\n\n")

@@ -1,0 +1,6 @@
+# the devcontainer mounts the repo folder, so the image needs none of this
+# keeps the clef-flash model and the data out of the image
+local_llm/
+inputs/
+outputs/
+.env

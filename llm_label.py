@@ -120,7 +120,10 @@ def server_model_file(server):
         with urllib.request.urlopen(f"{server}/v1/models", timeout=10) as response:
             model_id = json.load(response)["data"][0]["id"]
     except (urllib.error.URLError, OSError, KeyError, IndexError, ValueError) as err:
-        sys.exit(f"No llama.cpp server at {server} ({err}), start it first")
+        sys.exit(
+            f"No llama.cpp server at {server} ({err}). Start it first, "
+            "see clef_labelling.md, or give its url with --server"
+        )
     return model_id.replace("\\", "/").rsplit("/", 1)[-1]
 
 
@@ -178,14 +181,18 @@ def label_texts(texts, server, host, cache, workers):
         )
 
     done = 0
+    last_print = start
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(label_one, t) for t in todo]
         try:
             for future in as_completed(futures):
                 future.result()
                 done += 1
-                if done % 100 == 0 or done == len(todo):
-                    elapsed = time.monotonic() - start
+                now = time.monotonic()
+                # every 100 texts, or every minute on a slow CPU
+                if done % 100 == 0 or now - last_print >= 60 or done == len(todo):
+                    last_print = now
+                    elapsed = now - start
                     left = elapsed / done * (len(todo) - done)
                     print(
                         f"  {done} of {len(todo)}, {elapsed / done:.2f}s per text, "
