@@ -1,6 +1,6 @@
 # Labelling with clef-flash
 
-The logistic regression in `train.py` is only as good as its training data. Labelling by hand is slow, so the hand-labelled set (`planning.xlsx`) has about 1,300 rows. clef-flash can label a whole year of applications, about 9,600 distinct proposals for Scotland, and a logistic regression trained on those labels classifies new applications more accurately than one trained on the hand labels.
+The logistic regression in `train.py` is only as good as its training data. The hand-labelled set (`planning.xlsx`) has about 1,300 rows labelled by humans. [clef-flash](https://huggingface.co/Cloudflare/clef-flash) can be used to create more labelled data. From testing, a logistic regression model trained on the larger set of labelled data using clef-flash can classify new applications more accurately than one trained on just the manual labels.
 
 This page covers setting up clef-flash, labelling a year of applications, and training and checking a model on the labels.
 
@@ -14,10 +14,14 @@ llm_label.py  --- proposal text --->  llama.cpp server running clef-flash
 labels csv  --->  train.py  --->  model  --->  predict.py / validate.py
 ```
 
-- [clef-flash](https://huggingface.co/Cloudflare/clef-flash) is an open weight model (Apache 2.0 licence) that answers a yes / no question with a probability. It runs on your machine with [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing is sent over the internet.
+- [clef-flash](https://huggingface.co/Cloudflare/clef-flash) is an open weight model (Apache 2.0 licence) that answers a yes / no question with a probability. It can run locally with [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing is sent over the internet.
 - `llm_label.py` sends it one question per distinct proposal text. The question is `QUESTION` in `llm_label.py`: does the proposal say that one or more permanent homes will be created, rebuilt, or were approved but not yet built? Lets, serviced apartments and other visitor accommodation don't count. Only the proposal text is sent, nothing else from the row.
 - A probability of 0.5 or more is labelled 1 (house building).
 - The labels are the model's reading of the text and nobody checks them. They follow the same conventions as the hand labels but aren't perfect, so check a sample (step 4).
+
+### Why llama.cpp
+
+clef-flash is downloaded from Hugging Face as a 4-bit quantised GGUF file (6.7 GB) and run with llama.cpp, an open-source inference server. This lets it run on a standard Windows laptop CPU (about 5 seconds per proposal) or a modest 8 GB GPU (a year of applications in about 30 minutes), with no PyTorch or GPU drivers needed for the CPU route. llama.cpp runs as a local server, so the labelling script only sends it text and reads back a probability, and no data leaves the machine. The model file is checked against a published checksum, and the instructions fix the llama.cpp version used (a fixed release for Windows CPU, a fixed Docker image for GPU). This means running the same route again gives the same labels. The CPU and GPU routes can differ very slightly, so a few proposals near the threshold may get a different label.
 
 ## Choose how to run it
 
@@ -27,7 +31,7 @@ labels csv  --->  train.py  --->  model  --->  predict.py / validate.py
 | Speed | About 5 seconds per proposal. A year takes 12 to 16 hours. | About 0.2 seconds per proposal. A year takes about 30 minutes. |
 | Best for | Trying it out, small batches, or an overnight run | Labelling a year or more |
 
-Both options run the same model file with the same settings, so the labels match closely. CPU and GPU arithmetic differ very slightly, which can move a probability by a little. Labelling can be stopped and restarted at any time without losing work, so a long CPU run can be split over several sessions.
+Both options run the same model file with the same settings, so the labels match closely (see [Why llama.cpp](#why-llamacpp)). Labelling can be stopped and restarted at any time without losing work, so a long CPU run can be split over several sessions.
 
 Commands below run from the repo folder. Windows commands are for PowerShell.
 
