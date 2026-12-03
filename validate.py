@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 from sklearn.metrics import confusion_matrix
 
-from config import add_n_homes, binary_scores, load_training
+from config import add_n_homes, binary_scores, load_labels
 from n_homes import N_HOMES_CLASSES, n_homes_class
 
 SWEEP_THRESHOLDS = [0.1, 0.25, 0.5, 0.75, 0.9]
@@ -42,7 +42,8 @@ def parse_args():
     parser.add_argument(
         "--train-input",
         type=Path,
-        help="training spreadsheet, also scores rows whose text was not seen in training",
+        help="training labels the model was trained on (xlsx, or a labels csv from "
+        "llm_label.py), also scores rows whose text was not seen in training",
     )
     parser.add_argument(
         "--errors-output",
@@ -110,7 +111,7 @@ def print_stage1(val, args):
     if args.train_input:
         if args.text_col not in val.columns:
             sys.exit(f"--train-input needs {args.text_col} in {args.predictions}")
-        train_text = set(load_training(args.train_input)["proposal_text"])
+        train_text = set(load_labels(args.train_input)["proposal_text"])
         text = val[args.text_col].fillna("").str.lower()
         in_train = text.isin(train_text)
         print(

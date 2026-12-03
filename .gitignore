@@ -224,7 +224,12 @@ models/*
 !models/.gitkeep
 !models/housebuilding.joblib
 !models/housebuilding.json
+!models/housebuilding_clef2025.joblib
+!models/housebuilding_clef2025.json
 outputs/*
 !outputs/.gitkeep
 
 .vscode/
+
+# Local llama.cpp + clef-flash GGUF (delete the folder to remove)
+local_llm/
