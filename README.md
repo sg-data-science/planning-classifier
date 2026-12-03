@@ -74,13 +74,15 @@ Prints stage 1 scores, a threshold table and stage 2 accuracy. `--train-input` a
 
 The predictions file must include the predicted negatives, otherwise missed house building can't be counted.
 
-### Labelling with clef-flash
+## Labelling with clef-flash
 
-Hand labelling is slow, so `planning.xlsx` has about 1,300 labelled rows. `llm_label.py` labels proposals with [clef-flash](https://huggingface.co/Cloudflare/clef-flash), an open weight (Apache 2.0) model that runs on your own machine, so no data leaves it. It can label a whole year of applications. A logistic regression trained on those labels is more accurate on new applications than one trained on the hand labels, because it learns from far more examples.
+Manual labelling takes staff time. The original `planning.xlsx` only has around 1,300 human-labelled rows. `llm_label.py` uses [clef-flash](https://huggingface.co/Cloudflare/clef-flash), an open-weight Apache 2.0 model that runs locally, to label a much larger set of applications.
 
-clef-flash runs on a Windows machine's CPU (about 5 seconds per proposal, so a year runs overnight) or with Docker on an NVIDIA GPU (a year in about 30 minutes). [clef_labelling.md](clef_labelling.md) covers both, step by step, from downloading the model to training and validating a model on its labels.
+We can train the logistic regression on far more examples. In testing, a model trained on the clef-flash labels performs better (~F1 +0.05) on new applications than one trained on the smaller set of hand labels.
 
-`llm_compare.py` scores a clef-flash labels file against another labelled copy of the same proposals, for example to check a change to the question.
+clef-flash runs on a normal Windows CPU at about 5 seconds per proposal. This means a year's worth of ~10K proposals (after applying the `config.py` filter) will take about 14 hours left running.  On a modest NVIDIA 8-GB VRAM GPU the same task takes about 30 minutes. `clef_labelling.md` explains how to run it and use the resulting labels to train and validate the model.
+
+`llm_compare.py` can also compare two sets of labels for the same proposals. For example, this can be used to see whether changing the question given to clef-flash improves the labelling.
 
 ### Analysis
 
