@@ -1,16 +1,16 @@
 {
-  "trained_at": "2026-12-03T09:24:03+00:00",
+  "trained_at": "2026-12-04T10:05:16+00:00",
   "input": "outputs/clef_2025.csv",
-  "input_sha256": "6e041e555531a58443a323da6f9384a00292504660afb1e4ddcbff5a3199a217",
+  "input_sha256": "f081c338ff49a214bb1714bf1ef73e0d0a27c1fdc9ff3b1cad9f1b7589e418a8",
   "rows": 9616,
-  "negative_rows": 7021,
-  "positive_rows": 2595,
+  "negative_rows": 7043,
+  "positive_rows": 2573,
   "threshold": 0.25,
   "folds": 5,
   "seed": 42,
-  "cv_mean_precision": 0.9116198654550909,
-  "cv_mean_recall": 0.9672447013487476,
-  "cv_mean_f1": 0.9385392042780005,
+  "cv_mean_precision": 0.9125566769195064,
+  "cv_mean_recall": 0.9650228552000302,
+  "cv_mean_f1": 0.9380410542824256,
   "sklearn_version": "1.9.1",
-  "pandas_version": "3.1.0"
+  "pandas_version": "3.0.5"
 }

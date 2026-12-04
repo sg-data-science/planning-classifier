@@ -15,7 +15,7 @@ labels csv  --->  train.py  --->  model  --->  predict.py / validate.py
 ```
 
 - [clef-flash](https://huggingface.co/Cloudflare/clef-flash) is an open weight model (Apache 2.0 licence) that answers a yes / no question with a probability. It can run locally with [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing is sent over the internet.
-- `llm_label.py` sends it one question per distinct proposal text. The question is `QUESTION` in `llm_label.py`: does the proposal say that one or more permanent homes will be created, rebuilt, or were approved but not yet built? Lets, serviced apartments and other visitor accommodation don't count. Only the proposal text is sent, nothing else from the row.
+- `llm_label.py` sends it one question per distinct proposal text. The question is `CLEF_QUESTION` in `config.py`: does the proposal say that one or more permanent homes will be created, rebuilt, or were approved but not yet built? Lets, serviced apartments and other visitor accommodation don't count. Only the proposal text is sent, nothing else from the row.
 - A probability of 0.5 or more is labelled 1 (house building).
 - The labels are the model's reading of the text and nobody checks them. They follow the same conventions as the hand labels but aren't perfect, so check a sample (step 4).
 
@@ -122,17 +122,19 @@ docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Networks}}"
 docker network connect clef <devcontainer name>
 ```
 
-This only has to be done once. It lasts across restarts of both containers, until the devcontainer is rebuilt. From the devcontainer, the server is `http://clef-server:8080`, so add `--server http://clef-server:8080` to the commands below. From the host, the default `http://127.0.0.1:8080` works without `--server`.
+This only has to be done once. It lasts across restarts of both containers, until the devcontainer is rebuilt.
+
+From the devcontainer, the server is `http://clef-server:8080`, not `http://127.0.0.1:8080`: the port is published on the host, and 127.0.0.1 inside the devcontainer is the devcontainer itself. The devcontainer sets `CLEF_SERVER=http://clef-server:8080`, and `llm_label.py` and the check in step 3 use it, so the commands below work as written in the devcontainer and on the host. Check it with `echo $CLEF_SERVER`. If that prints nothing, the devcontainer was built before this setting was added: run `export CLEF_SERVER=http://clef-server:8080` in each new terminal until it's next rebuilt.
 
 **After a reboot**, `docker start clef-server` brings the server back with the same settings. Stop it with `docker rm -f clef-server`.
 
 ## 3. Check the server (both options)
 
 ```
-python -c "import urllib.request, json; d = json.load(urllib.request.urlopen('http://127.0.0.1:8080/props')); print('slots', d['total_slots'], 'n_ctx', d['default_generation_settings']['n_ctx'])"
+python -c "import os, urllib.request, json; d = json.load(urllib.request.urlopen(os.environ.get('CLEF_SERVER', 'http://127.0.0.1:8080') + '/props')); print('slots', d['total_slots'], 'n_ctx', d['default_generation_settings']['n_ctx'])"
 ```
 
-This should print `slots 1 n_ctx 4096`. From the devcontainer, use `http://clef-server:8080` in place of `http://127.0.0.1:8080`.
+This should print `slots 1 n_ctx 4096`.
 
 ## 4. Label
 
@@ -181,7 +183,7 @@ For a fair score, validate against labels that weren't made by clef-flash, on ap
 
 ## Changing the question
 
-To change what counts as house building, edit `QUESTION` in `llm_label.py`. Then every proposal is asked again, because answers are cached against the exact question.
+To change what counts as house building, edit `CLEF_QUESTION` in `config.py`. This means every proposal is asked again, because answers are cached against the exact question. When you run `pytest`, `tests/test_cache_key.py` fails as a reminder that the cached answers no longer apply. Its message gives the new key: copy it into `KNOWN_KEY` at the top of that file and the test passes again.
 
 Test a new wording on a small labelled set before relabelling a year:
 
@@ -199,7 +201,8 @@ The disagreements file lists the proposals where clef-flash and the labels diffe
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `No llama.cpp server at http://...` | The server isn't running, or `--server` is wrong | Start the server (step 2), or check the url |
+| `No llama.cpp server at http://127.0.0.1:8080` in the devcontainer | `CLEF_SERVER` isn't set, so it's looking in the devcontainer itself | `export CLEF_SERVER=http://clef-server:8080` (step 2, "Connect the devcontainer") |
+| `No llama.cpp server at http://...` | The server isn't running, or the url is wrong | Start the server (step 2), or check `--server` or `CLEF_SERVER` |
 | `Connection refused`, or HTTP 503 | The server is still loading the model | Wait for `listening on` in the server window or `docker logs clef-server` |
 | `slots` or `n_ctx` not `1` and `4096` | The server was started with other settings | Stop it and start it again with the command in step 2 |
 | `input (N tokens) is too large to process` | A proposal plus the question is longer than one batch (1,024 tokens) | Start the server with larger `-b` and `-ub`, e.g. 2048 |

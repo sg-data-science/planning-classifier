@@ -6,6 +6,7 @@ Start the server first, see clef_labelling.md.
 import argparse
 import hashlib
 import json
+import os
 import random
 import sys
 import threading
@@ -17,13 +18,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from config import filter_in_scope, load_training
+from config import CLEF_QUESTION, filter_in_scope, load_training
 
 # open weights (Apache 2.0), answers typed questions with a probability
 # part of the cache key, so keep it as it is
 MODEL = "cloudflare/clef-flash"
 
-DEFAULT_SERVER = "http://127.0.0.1:8080"
+# the devcontainer sets CLEF_SERVER, as the server is another container there
+DEFAULT_SERVER = os.environ.get("CLEF_SERVER", "http://127.0.0.1:8080")
 
 # llama.cpp server endpoint for decision models
 SERVER_PATH = "/v1/systemone"
@@ -32,33 +34,6 @@ SERVER_PATH = "/v1/systemone"
 DEV_FOLDS = 5
 
 MAX_ATTEMPTS = 6
-
-# the labelling conventions of planning.xlsx and the Scotland labels
-# chosen on dev rows, a short question separated the classes better than long lists
-# changing it changes the cache key, so every text is asked again
-QUESTION = {
-    "type": "noul",
-    "instructions": (
-        "Does `proposal`, a Scottish planning application description, say that one or "
-        "more permanent homes (house, dwelling, flat, residential development) will be "
-        "created, rebuilt, or were approved but are not yet built? A permanent home is "
-        "somewhere people live as their main residence, not a short-term let, serviced "
-        "apartment, holiday let or other visitor accommodation."
-    ),
-    "criteria": {
-        "true": (
-            "The text itself mentions new, replacement, converted, subdivided or merged "
-            "permanent homes, a plot or site for a house, or changes, conditions or "
-            "renewals for homes not yet built."
-        ),
-        "false": (
-            "The text mentions no new permanent home. This includes work to an existing "
-            "home, conditions applications that do not mention homes, holiday lets and "
-            "visitor accommodation, HMOs, care homes, student accommodation, annexes, "
-            "caravans, section 75 obligations, garages, and non-residential development."
-        ),
-    },
-}
 
 
 class FatalError(Exception):
@@ -78,7 +53,7 @@ def is_dev(text):
 
 def cache_key(model, host, text):
     """Changes with the model file, question or text, so stale answers are never reused"""
-    content = json.dumps([model, host, QUESTION, normalise(text)], sort_keys=True)
+    content = json.dumps([model, host, CLEF_QUESTION, normalise(text)], sort_keys=True)
     return hashlib.sha256(content.encode()).hexdigest()
 
 
@@ -109,7 +84,7 @@ class Cache:
 def request_body(text):
     return {
         "state": {"proposal": str(text).strip()},
-        "questions": {"is_housebuilding": QUESTION},
+        "questions": {"is_housebuilding": CLEF_QUESTION},
     }
 
 
@@ -122,7 +97,7 @@ def server_model_file(server):
     except (urllib.error.URLError, OSError, KeyError, IndexError, ValueError) as err:
         sys.exit(
             f"No llama.cpp server at {server} ({err}). Start it first, "
-            "see clef_labelling.md, or give its url with --server"
+            "see clef_labelling.md, or give its url with --server or CLEF_SERVER"
         )
     return model_id.replace("\\", "/").rsplit("/", 1)[-1]
 
@@ -257,7 +232,8 @@ def parse_args():
     parser.add_argument(
         "--server",
         default=DEFAULT_SERVER,
-        help="url of the llama.cpp server running clef-flash (default: %(default)s)",
+        help="url of the llama.cpp server running clef-flash, defaults to CLEF_SERVER if "
+        "set (default: %(default)s)",
     )
     parser.add_argument(
         "--threshold",
