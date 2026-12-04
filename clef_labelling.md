@@ -122,17 +122,19 @@ docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Networks}}"
 docker network connect clef <devcontainer name>
 ```
 
-This only has to be done once. It lasts across restarts of both containers, until the devcontainer is rebuilt. From the devcontainer, the server is `http://clef-server:8080`, so add `--server http://clef-server:8080` to the commands below. From the host, the default `http://127.0.0.1:8080` works without `--server`.
+This only has to be done once. It lasts across restarts of both containers, until the devcontainer is rebuilt.
+
+From the devcontainer, the server is `http://clef-server:8080`, not `http://127.0.0.1:8080`: the port is published on the host, and 127.0.0.1 inside the devcontainer is the devcontainer itself. The devcontainer sets `CLEF_SERVER=http://clef-server:8080`, and `llm_label.py` and the check in step 3 use it, so the commands below work as written in the devcontainer and on the host. Check it with `echo $CLEF_SERVER`. If that prints nothing, the devcontainer was built before this setting was added: run `export CLEF_SERVER=http://clef-server:8080` in each new terminal until it's next rebuilt.
 
 **After a reboot**, `docker start clef-server` brings the server back with the same settings. Stop it with `docker rm -f clef-server`.
 
 ## 3. Check the server (both options)
 
 ```
-python -c "import urllib.request, json; d = json.load(urllib.request.urlopen('http://127.0.0.1:8080/props')); print('slots', d['total_slots'], 'n_ctx', d['default_generation_settings']['n_ctx'])"
+python -c "import os, urllib.request, json; d = json.load(urllib.request.urlopen(os.environ.get('CLEF_SERVER', 'http://127.0.0.1:8080') + '/props')); print('slots', d['total_slots'], 'n_ctx', d['default_generation_settings']['n_ctx'])"
 ```
 
-This should print `slots 1 n_ctx 4096`. From the devcontainer, use `http://clef-server:8080` in place of `http://127.0.0.1:8080`.
+This should print `slots 1 n_ctx 4096`.
 
 ## 4. Label
 
@@ -199,7 +201,8 @@ The disagreements file lists the proposals where clef-flash and the labels diffe
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `No llama.cpp server at http://...` | The server isn't running, or `--server` is wrong | Start the server (step 2), or check the url |
+| `No llama.cpp server at http://127.0.0.1:8080` in the devcontainer | `CLEF_SERVER` isn't set, so it's looking in the devcontainer itself | `export CLEF_SERVER=http://clef-server:8080` (step 2, "Connect the devcontainer") |
+| `No llama.cpp server at http://...` | The server isn't running, or the url is wrong | Start the server (step 2), or check `--server` or `CLEF_SERVER` |
 | `Connection refused`, or HTTP 503 | The server is still loading the model | Wait for `listening on` in the server window or `docker logs clef-server` |
 | `slots` or `n_ctx` not `1` and `4096` | The server was started with other settings | Stop it and start it again with the command in step 2 |
 | `input (N tokens) is too large to process` | A proposal plus the question is longer than one batch (1,024 tokens) | Start the server with larger `-b` and `-ub`, e.g. 2048 |

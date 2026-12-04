@@ -62,7 +62,10 @@ CLEF_QUESTION = {
             "The text mentions no new permanent home. This includes work to an existing "
             "home, conditions applications that do not mention homes, holiday lets and "
             "visitor accommodation, HMOs, care homes, student accommodation, annexes, "
-            "caravans, section 75 obligations, garages, and non-residential development."
+            "caravans, section 75 obligations, garages, and non-residential development. "
+            "An extension or alteration to an existing home is not a new home, even when "
+            "it includes a change of use of land to garden ground, or of another building "
+            "to form part of the existing home."
         ),
     },
 }

@@ -6,6 +6,7 @@ Start the server first, see clef_labelling.md.
 import argparse
 import hashlib
 import json
+import os
 import random
 import sys
 import threading
@@ -23,7 +24,8 @@ from config import CLEF_QUESTION, filter_in_scope, load_training
 # part of the cache key, so keep it as it is
 MODEL = "cloudflare/clef-flash"
 
-DEFAULT_SERVER = "http://127.0.0.1:8080"
+# the devcontainer sets CLEF_SERVER, as the server is another container there
+DEFAULT_SERVER = os.environ.get("CLEF_SERVER", "http://127.0.0.1:8080")
 
 # llama.cpp server endpoint for decision models
 SERVER_PATH = "/v1/systemone"
@@ -95,7 +97,7 @@ def server_model_file(server):
     except (urllib.error.URLError, OSError, KeyError, IndexError, ValueError) as err:
         sys.exit(
             f"No llama.cpp server at {server} ({err}). Start it first, "
-            "see clef_labelling.md, or give its url with --server"
+            "see clef_labelling.md, or give its url with --server or CLEF_SERVER"
         )
     return model_id.replace("\\", "/").rsplit("/", 1)[-1]
 
@@ -230,7 +232,8 @@ def parse_args():
     parser.add_argument(
         "--server",
         default=DEFAULT_SERVER,
-        help="url of the llama.cpp server running clef-flash (default: %(default)s)",
+        help="url of the llama.cpp server running clef-flash, defaults to CLEF_SERVER if "
+        "set (default: %(default)s)",
     )
     parser.add_argument(
         "--threshold",

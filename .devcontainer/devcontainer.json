@@ -52,7 +52,8 @@
     "workspaceFolder": "/app",
 
     "containerEnv": {
-        "CLAUDE_CONFIG_DIR": "/root/.claude"
+        "CLAUDE_CONFIG_DIR": "/root/.claude",
+        "CLEF_SERVER": "http://clef-server:8080"
     },
 
     "mounts": [

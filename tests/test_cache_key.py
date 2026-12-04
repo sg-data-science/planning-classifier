@@ -13,7 +13,7 @@ from llm_label import MODEL, cache_key
 HOST = "local:Clef-Flash-Q4_K_M.gguf"
 TEXT = "erection of dwellinghouse"
 # the cache key of TEXT for the current CLEF_QUESTION
-KNOWN_KEY = "26b729fd3872876632b8c6f909baada45f6f0a284edabadaa6a1179ac88cd724"
+KNOWN_KEY = "f8878365c2036a580f7253d7b82d4d02576cee3369aea9223ca659f3eaabbbb2"
 
 
 def test_cache_key_unchanged():
