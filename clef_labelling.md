@@ -15,7 +15,7 @@ labels csv  --->  train.py  --->  model  --->  predict.py / validate.py
 ```
 
 - [clef-flash](https://huggingface.co/Cloudflare/clef-flash) is an open weight model (Apache 2.0 licence) that answers a yes / no question with a probability. It can run locally with [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing is sent over the internet.
-- `llm_label.py` sends it one question per distinct proposal text. The question is `QUESTION` in `llm_label.py`: does the proposal say that one or more permanent homes will be created, rebuilt, or were approved but not yet built? Lets, serviced apartments and other visitor accommodation don't count. Only the proposal text is sent, nothing else from the row.
+- `llm_label.py` sends it one question per distinct proposal text. The question is `CLEF_QUESTION` in `config.py`: does the proposal say that one or more permanent homes will be created, rebuilt, or were approved but not yet built? Lets, serviced apartments and other visitor accommodation don't count. Only the proposal text is sent, nothing else from the row.
 - A probability of 0.5 or more is labelled 1 (house building).
 - The labels are the model's reading of the text and nobody checks them. They follow the same conventions as the hand labels but aren't perfect, so check a sample (step 4).
 
@@ -181,7 +181,7 @@ For a fair score, validate against labels that weren't made by clef-flash, on ap
 
 ## Changing the question
 
-To change what counts as house building, edit `QUESTION` in `llm_label.py`. Then every proposal is asked again, because answers are cached against the exact question.
+To change what counts as house building, edit `CLEF_QUESTION` in `config.py`. This means every proposal is asked again, because answers are cached against the exact question. When you run `pytest`, `tests/test_cache_key.py` fails as a reminder that the cached answers no longer apply. Its message gives the new key: copy it into `KNOWN_KEY` at the top of that file and the test passes again.
 
 Test a new wording on a small labelled set before relabelling a year:
 

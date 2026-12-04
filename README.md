@@ -86,6 +86,8 @@ We can train the logistic regression on far more examples. In testing, a model t
 
 clef-flash runs on a normal Windows CPU at about 5 seconds per proposal. This means a year's worth of ~10K proposals (after applying the `config.py` filter) will take about 14 hours left running.  On a modest NVIDIA 8-GB VRAM GPU the same task takes about 30 minutes. `clef_labelling.md` explains how to run it and use the resulting labels to train and validate the model.
 
+The question clef-flash is asked for each proposal, which defines what counts as house building, is `CLEF_QUESTION` in `config.py`.
+
 `llm_compare.py` can also compare two sets of labels for the same proposals. For example, this can be used to see whether changing the question given to clef-flash improves the labelling.
 
 ## Labels
@@ -104,4 +106,4 @@ pytest
 
 The tests in `tests/` cover the number of homes rules, the prediction filter, the committed models and the clef-flash cache key. They need no data files or clef-flash server. GitHub runs the same checks on every pull request and push to main (`.github/workflows/checks.yml`).
 
-If you deliberately change `QUESTION` in `llm_label.py`, `tests/test_cache_key.py` fails, because the old cached answers will no longer be used. Update `KNOWN_KEY` in that test.
+If you deliberately change `CLEF_QUESTION` in `config.py`, `tests/test_cache_key.py` fails, because the old cached answers will no longer be used. The failure message gives the new key: copy it into `KNOWN_KEY` at the top of that file.

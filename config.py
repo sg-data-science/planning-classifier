@@ -1,4 +1,4 @@
-"""Shared settings and helpers for train.py, predict.py and validate.py"""
+"""Shared settings and helpers for train.py, predict.py, validate.py and llm_label.py"""
 
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -34,6 +34,38 @@ DEVELOPMENT_TYPES = [
     "amsc",
     "business and industry",
 ]
+
+# the question clef-flash answers for each proposal, see clef_labelling.md
+# - instructions: the yes / no question, `proposal` is the proposal text
+# - criteria: what a true and a false answer mean
+# - type "noul": clef-flash answers with a probability of true
+# Changing any word changes the cache key in llm_label.py, so every proposal is
+# asked again. Test a change on dev rows first ("Changing the question" in
+# clef_labelling.md). tests/test_cache_key.py then fails and its message gives the
+# new KNOWN_KEY to paste into that file.
+CLEF_QUESTION = {
+    "type": "noul",
+    "instructions": (
+        "Does `proposal`, a Scottish planning application description, say that one or "
+        "more permanent homes (house, dwelling, flat, residential development) will be "
+        "created, rebuilt, or were approved but are not yet built? A permanent home is "
+        "somewhere people live as their main residence, not a short-term let, serviced "
+        "apartment, holiday let or other visitor accommodation."
+    ),
+    "criteria": {
+        "true": (
+            "The text itself mentions new, replacement, converted, subdivided or merged "
+            "permanent homes, a plot or site for a house, or changes, conditions or "
+            "renewals for homes not yet built."
+        ),
+        "false": (
+            "The text mentions no new permanent home. This includes work to an existing "
+            "home, conditions applications that do not mention homes, holiday lets and "
+            "visitor accommodation, HMOs, care homes, student accommodation, annexes, "
+            "caravans, section 75 obligations, garages, and non-residential development."
+        ),
+    },
+}
 
 # input .xlsx column names -> clean names
 TRAINING_COLS = {
