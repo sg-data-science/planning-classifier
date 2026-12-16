@@ -1,6 +1,6 @@
 # Labelling with clef-flash
 
-The logistic regression in `train.py` is only as good as its training data. The hand-labelled set (`planning.xlsx`) has about 1,300 rows labelled by humans. [clef-flash](https://huggingface.co/Cloudflare/clef-flash) can be used to create more labelled data. From testing, a logistic regression model trained on the larger set of labelled data using clef-flash can classify new applications more accurately than one trained on just the manual labels.
+The logistic regression in `train.py` is only as good as its training data. The hand-labelled set (`planning.xlsx`) has about 1,300 rows labelled by people. [clef-flash](https://huggingface.co/Cloudflare/clef-flash) can be used to create more labelled data. From testing, a logistic regression model trained on the larger set of labelled data using clef-flash can classify new applications more accurately than one trained on just the manual labels.
 
 This page covers setting up clef-flash, labelling a year of applications, and training and checking a model on the labels.
 

@@ -2,7 +2,7 @@
 
 Classifies new house building applications from planning application proposal text, and estimates how many new homes are proposed.
 
-- **Stage 1, is it house building?** Traditional natural language processing (NLP) approach: A logistic regression classifier trained on labelled planning proposals, using TF-IDF features based on unigrams, bigrams and sequences of three to five characters. The training labels come from people (`planning.xlsx`) or from clef-flash, an open weight model run on your own machine. clef-flash can label a whole year of applications, and a model trained on its labels is more accurate than one trained on the hand labels. See [Labelling with clef-flash](#labelling-with-clef-flash).
+- **Stage 1, is it house building?** Traditional natural language processing (NLP) approach: A logistic regression classifier trained on labelled planning proposals, using TF-IDF features based on unigrams, bigrams and sequences of three to five characters. You can train the classifier using the hand-labelled records in a spreadsheet, or also use clef-flash, an open-weight model you can run locally, to label a full year's worth of planning applications. In our tests, the classifier was more accurate when trained on the clef-flash labels. See Labelling with clef-flash.
 - **Stage 2, how many homes?** Regex rules in `n_homes.py`, which read the number from the proposal text. The result is mapped to 11 classes: `1` to `10` and `more than 10`.
 
 ## Setup
@@ -72,11 +72,17 @@ python validate.py --predictions outputs/scotland_pred.csv --labels "inputs/Plan
 
 Prints stage 1 scores, a threshold table and stage 2 accuracy. `--train-input` adds scores that exclude text seen in training, use these as the headline stage 1 scores. Give it the file the model was trained on: `outputs/clef_2025.csv` for the clef-flash model, `inputs/planning.xlsx` for the hand-label model. Leave it out if you don't have that file. The confusion matrix and threshold table always cover all rows. If your labels use other column names, set `--id-col`, `--label-col` and `--n-homes-col`.
 
+To compare models trained on different labels, give `--exclude-train` every training file. Applications in any of them are left out of all the scores and the errors file, so each model is scored on the same rows that neither has seen. It matches on `keyval` as well as the proposal text, because the text of some hand-labelled applications was edited later:
+
+```
+python validate.py --predictions outputs/scotland_pred_clef2025.csv --labels "inputs/Planning_Applications__Official_PREMIUM_-_Scotland_labelled.csv" --exclude-train inputs/planning.xlsx outputs/clef_2025.csv --errors-output outputs/validation_errors_clef2025.csv
+```
+
 The predictions file must include the predicted negatives, otherwise missed house building can't be counted.
 
 ### Analysis
 
-`house_building.ipynb` explores the files written by the commands above, so run those first.
+`house_building.ipynb` compares the same logistic regression trained on hand labels and on clef-flash labels. Its first cells run the commands above, and say which dataset each one uses.
 
 ## Labelling with clef-flash
 
@@ -90,7 +96,7 @@ The question clef-flash is asked for each proposal, which defines what counts as
 
 `llm_compare.py` can also compare two sets of labels for the same proposals. For example, this can be used to see whether changing the question given to clef-flash improves the labelling.
 
-## Labels
+## Labelled datasets
 
 - `planning.xlsx`: The rows manually checked and labelled.
 - Labels csv from `llm_label.py`: one row per distinct proposal text, labelled by clef-flash with a probability (`llm_prob`) and a 0/1 label (`llm_label`). Nobody checks them, see [clef_labelling.md](clef_labelling.md).

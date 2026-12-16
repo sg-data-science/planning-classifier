@@ -72,6 +72,7 @@ CLEF_QUESTION = {
 
 # input .xlsx column names -> clean names
 TRAINING_COLS = {
+    "keyval": "keyval",
     "Proposal text": "proposal_text",
     "Status": "status",
     "Is it a housebulding application?": "is_housebuilding",
@@ -104,8 +105,8 @@ def load_training(path):
         pd.to_numeric(df["n_homes"], errors="coerce").astype("Int64").astype("string")
     )
 
-    # convert all text across all cols to lower case
-    text_cols = df.select_dtypes(include=["object", "string"]).columns
+    # convert all text to lower case, except the application id
+    text_cols = df.select_dtypes(include=["object", "string"]).columns.drop("keyval")
     df[text_cols] = df[text_cols].apply(lambda s: s.str.lower())
 
     # just get the rows that have been checked manually
@@ -126,11 +127,15 @@ def load_training(path):
 
 
 def load_llm_labels(path):
-    """Read a labels csv from llm_label.py, with the same proposal_text and ml_class
-    cols as load_training"""
-    df = pd.read_csv(path, usecols=["text", "llm_label"])
+    """Read a labels csv from llm_label.py, with the same keyval, proposal_text and
+    ml_class cols as load_training"""
+    df = pd.read_csv(path, usecols=["id", "text", "llm_label"])
     return pd.DataFrame(
-        {"proposal_text": df["text"].str.lower(), "ml_class": df["llm_label"]}
+        {
+            "keyval": df["id"],
+            "proposal_text": df["text"].str.lower(),
+            "ml_class": df["llm_label"],
+        }
     )
 
 
@@ -140,6 +145,22 @@ def load_labels(path):
     if path.suffix == ".csv":
         return load_llm_labels(path)
     return load_training(path)
+
+
+def seen_in_training(df, paths, id_col="keyval", text_col="proposal"):
+    """True for rows of df that are in any of the training label files. Matches on the
+    proposal text, ignoring case and spacing, and on the application id, as the text
+    of an application can be edited after it was labelled"""
+
+    def text_key(text):
+        return text.fillna("").str.lower().str.split().str.join(" ")
+
+    seen = pd.Series(False, index=df.index)
+    for path in paths:
+        train = load_labels(path)
+        seen |= text_key(df[text_col]).isin(text_key(train["proposal_text"]))
+        seen |= df[id_col].isin(train["keyval"].dropna())
+    return seen
 
 
 def filter_in_scope(df):
