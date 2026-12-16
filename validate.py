@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 from sklearn.metrics import confusion_matrix
 
-from config import add_n_homes, binary_scores, load_labels
+from config import add_n_homes, binary_scores, load_labels, seen_in_training
 from n_homes import N_HOMES_CLASSES, n_homes_class
 
 SWEEP_THRESHOLDS = [0.1, 0.25, 0.5, 0.75, 0.9]
@@ -44,6 +44,14 @@ def parse_args():
         type=Path,
         help="training labels the model was trained on (xlsx, or a labels csv from "
         "llm_label.py), also scores rows whose text was not seen in training",
+    )
+    parser.add_argument(
+        "--exclude-train",
+        nargs="+",
+        type=Path,
+        help="training labels files (xlsx or llm_label.py csv), applications in any of "
+        "them are left out of every score and the errors. Give the same files for each "
+        "model to compare models on the same unseen rows",
     )
     parser.add_argument(
         "--errors-output",
@@ -100,14 +108,23 @@ def load_joined(args):
     # text in the number of homes col counts as no number, as in training
     joined["n_homes_true"] = pd.to_numeric(joined["n_homes_true"], errors="coerce")
 
-    print(f"Rows scored: {len(joined)}")
+    print(f"Predicted rows with a label: {len(joined)}")
     print(f"Labelled rows not in the predictions: {len(labels) - len(joined)}")
+
+    if args.exclude_train:
+        if args.text_col not in joined.columns:
+            sys.exit(f"--exclude-train needs {args.text_col} in {args.predictions}")
+        seen = seen_in_training(joined, args.exclude_train, args.id_col, args.text_col)
+        joined = joined[~seen].copy()
+        print(f"Left out, also in the training labels: {seen.sum()}")
+        print(f"Rows scored after leaving those out: {len(joined)}")
     return joined
 
 
 def print_stage1(val, args):
     print("\n## Stage 1 - house building classifier\n")
-    columns = {"all rows": val}
+    scope = "rows not in training" if args.exclude_train else "all rows"
+    columns = {scope: val}
     if args.train_input:
         if args.text_col not in val.columns:
             sys.exit(f"--train-input needs {args.text_col} in {args.predictions}")
@@ -129,7 +146,7 @@ def print_stage1(val, args):
     print(pd.DataFrame(scores).round(4).to_string())
 
     cm = confusion_matrix(val["label"], val["is_housebuilding"])
-    print("\nConfusion matrix, all rows")
+    print(f"\nConfusion matrix, {scope}")
     print(
         pd.DataFrame(
             cm,
@@ -145,7 +162,7 @@ def print_stage1(val, args):
         }
         for threshold in SWEEP_THRESHOLDS
     ]
-    print("\nOther thresholds, all rows")
+    print(f"\nOther thresholds, {scope}")
     print(pd.DataFrame(sweep).round(4).to_string(index=False))
 
 
